@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Stock Market Prediction Platform</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold">AI</div>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight">AI Stock Market Prediction Platform</h1>
+          <p class="text-xs text-slate-400">Scikit-learn Forecasting • Pandas Feature Pipeline • Flask & SQLite</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="apiStatus" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">API Connected</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Controls Bar -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+      <div>
+        <label for="tickerSelect" class="block text-xs font-medium text-slate-400 mb-1.5">Stock Ticker</label>
+        <select id="tickerSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"></select>
+      </div>
+      <div>
+        <label for="modelSelect" class="block text-xs font-medium text-slate-400 mb-1.5">ML Model</label>
+        <select id="modelSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500">
+          <option value="random_forest">Random Forest Regressor</option>
+          <option value="gradient_boosting">Gradient Boosting</option>
+          <option value="ridge">Ridge Regression (L2)</option>
+        </select>
+      </div>
+      <div>
+        <label for="horizonInput" class="block text-xs font-medium text-slate-400 mb-1.5">Forecast Horizon (Days)</label>
+        <input id="horizonInput" type="number" min="5" max="60" value="14" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="retrainCheck" type="checkbox" class="rounded bg-slate-950 border-slate-700 text-emerald-500" />
+        <label for="retrainCheck" class="text-xs text-slate-300">Force Retrain Pipeline</label>
+      </div>
+      <button id="predictBtn" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-lg px-4 py-2 text-sm transition">
+        Run Forecast
+      </button>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Latest Close</p>
+        <p id="kpiLatest" class="text-2xl font-bold mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Predicted Target (End)</p>
+        <p id="kpiTarget" class="text-2xl font-bold mt-1 text-emerald-400">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">CV RMSE / MAE</p>
+        <p id="kpiError" class="text-2xl font-bold mt-1">--</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">CV R² Score</p>
+        <p id="kpiR2" class="text-2xl font-bold mt-1">--</p>
+      </div>
+    </section>
+
+    <!-- Main Chart -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 class="text-sm font-semibold text-slate-200">Historical Trend & ML Price Forecast</h2>
+        <span id="chartSubtitle" class="text-xs text-slate-400">Select a ticker and run forecast</span>
+      </div>
+      <div class="relative h-80">
+        <canvas id="priceChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Secondary Grid: Forecast Table & CSV Upload -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-200 mb-3">Forecast Schedule</h2>
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400">
+              <th class="py-2 pr-4">Date</th>
+              <th class="py-2 pr-4">Predicted Close</th>
+              <th class="py-2 pr-4">Lower Bound</th>
+              <th class="py-2">Upper Bound</th>
+            </tr>
+          </thead>
+          <tbody id="forecastTable" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
+        <h2 class="text-sm font-semibold text-slate-200">Upload Custom OHLCV CSV</h2>
+        <p class="text-xs text-slate-400">Columns: <code>trade_date, open, high, low, close, volume</code></p>
+        <form id="uploadForm" class="space-y-3">
+          <input id="uploadTicker" type="text" placeholder="Ticker (e.g. INFY.NS)" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs" />
+          <input id="uploadName" type="text" placeholder="Company Name" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs" />
+          <input id="uploadFile" type="file" accept=".csv" required class="w-full text-xs text-slate-300" />
+          <button type="submit" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg py-2 text-xs font-medium transition">Upload & Seed SQLite</button>
+        </form>
+        <p id="uploadMsg" class="text-xs text-emerald-400"></p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let chartInstance = null;
+
+    async function loadStocks() {
+      const res = await fetch('/api/stocks');
+      const data = await res.json();
+      const select = document.getElementById('tickerSelect');
+      select.innerHTML = '';
+      data.stocks.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.ticker;
+        opt.textContent = `${s.ticker} — ${s.name}`;
+        select.appendChild(opt);
+      });
+      if (data.stocks.length > 0) {
+        await runForecast();
+      }
+    }
+
+    async function runForecast() {
+      const ticker = document.getElementById('tickerSelect').value;
+      const model = document.getElementById('modelSelect').value;
+      const horizon = parseInt(document.getElementById('horizonInput').value || '14', 10);
+      const retrain = document.getElementById('retrainCheck').checked;
+      if (!ticker) return;
+
+      const btn = document.getElementById('predictBtn');
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+
+      try {
+        const [histRes, predRes] = await Promise.all([
+          fetch(`/api/stocks/${encodeURIComponent(ticker)}/history?limit=90`),
+          fetch(`/api/stocks/${encodeURIComponent(ticker)}/predict`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, horizon_days: horizon, retrain })
+          })
+        ]);
+        const histData = await histRes.json();
+        const predData = await predRes.json();
+
+        const history = histData.history || [];
+        const forecasts = predData.forecasts || [];
+        const latest = history.length ? history[history.length - 1].close : null;
+        const target = forecasts.length ? forecasts[forecasts.length - 1].predicted_close : null;
+
+        document.getElementById('kpiLatest').textContent = latest !== null ? `$${latest.toFixed(2)}` : '--';
+        document.getElementById('kpiTarget').textContent = target !== null ? `$${target.toFixed(2)}` : '--';
+        document.getElementById('kpiError').textContent = `${predData.metrics.rmse.toFixed(2)} / ${predData.metrics.mae.toFixed(2)}`;
+        document.getElementById('kpiR2').textContent = predData.metrics.r2_score.toFixed(3);
+        document.getElementById('chartSubtitle').textContent = `${ticker} • ${model.replace('_', ' ')} • ${forecasts.length}-day horizon`;
+
+        renderChart(history, forecasts);
+        renderTable(forecasts);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Forecast';
+      }
+    }
+
+    function renderChart(history, forecasts) {
+      const labels = [...history.map(h => h.trade_date), ...forecasts.map(f => f.forecast_date)];
+      const histSeries = [...history.map(h => h.close), ...forecasts.map(() => null)];
+      const smaSeries = [...history.map(h => h.sma_20), ...forecasts.map(() => null)];
+      const predSeries = [...history.slice(0, -1).map(() => null), history.length ? history[history.length - 1].close : null, ...forecasts.map(f => f.predicted_close)];
+
+      const ctx = document.getElementById('priceChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Historical Close', data: histSeries, borderColor: '#38bdf8', borderWidth: 2, pointRadius: 0, tension: 0.2 },
+            { label: 'SMA 20', data: smaSeries, borderColor: '#a78bfa', borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: 0.2 },
+            { label: 'ML Forecast', data: predSeries, borderColor: '#34d399', borderWidth: 2.5, pointRadius: 2, tension: 0.2 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', maxTicksLimit: 10 }, grid: { color: 'rgba(148,163,184,0.1)' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.1)' } }
+          }
+        }
+      });
+    }
+
+    function renderTable(forecasts) {
+      const tbody = document.getElementById('forecastTable');
+      tbody.innerHTML = forecasts.map(f => `
+        <tr>
+          <td class="py-2 pr-4 font-mono">${f.forecast_date}</td>
+          <td class="py-2 pr-4 font-semibold text-emerald-400">$${f.predicted_close.toFixed(2)}</td>
+          <td class="py-2 pr-4 text-slate-300">$${f.lower_bound.toFixed(2)}</td>
+          <td class="py-2 text-slate-300">$${f.upper_bound.toFixed(2)}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('predictBtn').addEventListener('click', runForecast);
+    document.getElementById('tickerSelect').addEventListener('change', runForecast);
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('ticker', document.getElementById('uploadTicker').value);
+      fd.append('name', document.getElementById('uploadName').value);
+      fd.append('file', document.getElementById('uploadFile').files[0]);
+      const res = await fetch('/api/stocks/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      document.getElementById('uploadMsg').textContent = res.ok ? `Uploaded ${data.rows_inserted} rows for ${data.ticker}` : (data.error || 'Upload failed');
+      if (res.ok) await loadStocks();
+    });
+
+    loadStocks();
+  </script>
+</body>
+</html>
